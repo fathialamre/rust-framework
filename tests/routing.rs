@@ -444,6 +444,26 @@ async fn redirect_routes_keep_the_query_and_fragment_of_their_destination() {
         .assert_header("location", "https://blog.example.com/?post=2026%2Fhello#top");
 }
 
+#[rstest::rstest]
+#[case::accented("/café", "/caf%C3%A9")]
+#[case::arabic("/مقالات", "/%D9%85%D9%82%D8%A7%D9%84%D8%A7%D8%AA")]
+#[case::spaces("/my files?sort=most read#the end", "/my%20files?sort=most%20read#the%20end")]
+#[case::around_parameters("/café/{item}?plat={item} du jour", "/caf%C3%A9/latte?plat=latte%20du%20jour")]
+#[case::absolute("https://example.org/café", "https://example.org/caf%C3%A9")]
+#[case::already_encoded("/caf%C3%A9", "/caf%C3%A9")]
+#[tokio::test]
+async fn redirect_routes_percent_encode_the_text_of_their_destination(
+    #[case] destination: &'static str,
+    #[case] expected: &str,
+) {
+    let app = configure(move |route| {
+        route.redirect("/menu/{item}", destination);
+    })
+    .create();
+
+    app.get("/menu/latte").await.assert_header("location", expected);
+}
+
 #[tokio::test]
 async fn the_most_specific_route_matches_whatever_the_order() {
     let app = configure(|route| {

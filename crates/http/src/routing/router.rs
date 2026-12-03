@@ -236,6 +236,10 @@ impl Router {
     /// }
     /// ```
     ///
+    /// Write the destination as readable text, as you write a URI. The redirect percent-encodes the
+    /// spaces and non-ASCII characters in its path, query string, and fragment, so a destination
+    /// of `/café` redirects to `/caf%C3%A9`.
+    ///
     /// Write a parameter that's optional in the route as `{name?}` in the destination too. When the
     /// request leaves the parameter out, the redirect drops a placeholder that is a whole segment,
     /// along with its slash, so `/old` redirects to `/posts`. A placeholder within a segment or in

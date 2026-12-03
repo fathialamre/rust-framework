@@ -1,9 +1,16 @@
+use percent_encoding::{AsciiSet, CONTROLS, PercentEncode, utf8_percent_encode};
+
 use super::pattern::Placeholder;
 use super::url::{encode_path, encode_segment};
 
+/// The bytes a URL percent-encodes wherever they are, in its path, query string, or fragment, as
+/// the WHATWG URL standard lists them.
+const TEXT: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'<').add(b'>');
+
 pub(super) fn destination(destination: &str, params: &[(String, String)]) -> String {
     if !destination.contains(['{', '}']) {
-        return destination.to_owned();
+        let (origin, rest) = destination.split_at(path_start(destination));
+        return format!("{origin}{}", encoded(rest));
     }
 
     Template::parse(destination)
@@ -145,7 +152,7 @@ impl<'a> Template<'a> {
             let mut segment = String::new();
             for part in parts {
                 match part {
-                    Part::Text(text) => segment.push_str(text),
+                    Part::Text(text) => segment.extend(encoded(text)),
                     Part::Placeholder(placeholder) => match value(placeholder.name) {
                         Some(_) if omitted => return None,
                         Some(value) if placeholder.wildcard => segment.push_str(&encode_path(value)),
@@ -170,7 +177,7 @@ impl<'a> Template<'a> {
         let mut suffix = String::new();
         for part in &self.suffix {
             match part {
-                Part::Text(text) => suffix.push_str(text),
+                Part::Text(text) => suffix.extend(encoded(text)),
                 Part::Placeholder(placeholder) => match value(placeholder.name) {
                     Some(value) => suffix.push_str(&encode_segment(value)),
                     None if placeholder.optional => {}
@@ -181,6 +188,12 @@ impl<'a> Template<'a> {
 
         Some(format!("{}{path}{suffix}", self.origin))
     }
+}
+
+/// Percent-encode a destination's own text as browsers do, with every non-ASCII byte, so the
+/// `Location` header is ASCII. `%` stays as written, so encoded text isn't encoded twice.
+fn encoded(text: &str) -> PercentEncode<'_> {
+    utf8_percent_encode(text, TEXT)
 }
 
 fn placeholder(placeholder: &str) -> Result<Placeholder<'_>, String> {
