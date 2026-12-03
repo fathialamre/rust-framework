@@ -184,6 +184,25 @@ async fn cross_origin_requests_to_other_paths_get_no_cors_headers() {
 }
 
 #[tokio::test]
+async fn paths_written_as_readable_text_get_cors_headers() {
+    app_with(&[], |config| config.cors.paths.push("café/*".to_owned()))
+        .get("/caf%C3%A9/menu")
+        .header("origin", "https://spa.example.com")
+        .await
+        .assert_header("access-control-allow-origin", "*");
+}
+
+#[tokio::test]
+async fn preflights_are_answered_for_paths_written_as_readable_text() {
+    app_with(&[], |config| config.cors.paths.push("café/*".to_owned()))
+        .request(laravel::http::Method::OPTIONS, "/caf%C3%A9/menu")
+        .header("origin", "https://spa.example.com")
+        .header("access-control-request-method", "DELETE")
+        .await
+        .assert_header("access-control-allow-methods", "DELETE");
+}
+
+#[tokio::test]
 async fn credentials_allow_only_the_requests_origin() {
     let app = app_with(&[], |config| {
         config.cors.origins = Allowed::only(["https://spa.example.com"]);

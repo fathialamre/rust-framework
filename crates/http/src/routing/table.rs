@@ -19,13 +19,14 @@ use super::dispatch::DomainParams;
 use super::domain::Domain;
 use super::handler::{HandlerId, RouteHandler};
 use super::model::__Parameter;
-use super::pattern::{Placeholder, Segment, encode_text};
+use super::pattern::{Placeholder, Segment};
 use super::router::{ANY, Route, ScopedBindings, Target, method_filter};
 use super::url::{Params, encode_path, encode_segment};
 use crate::context::{Context, Internals};
 use crate::error::{Error, Result, abort};
 use crate::head::Head;
 use crate::http::middleware::limits::{self, Limits, RouteLimits};
+use crate::http::path::encode_text;
 use crate::http::{MiddlewareConfig, MiddlewareGroup, call_next};
 
 /// The middleware group a route file's routes belong to.

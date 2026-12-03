@@ -1,5 +1,7 @@
 use std::fmt::{self, Write};
 
+use crate::http::path::encode_text;
+
 pub(super) fn paths(uri: &str) -> Result<Vec<String>, String> {
     if let Some(segment) = uri.split('/').find(|segment| segment.starts_with([':', '*'])) {
         return Err(format!(
@@ -203,25 +205,4 @@ impl fmt::Display for Placeholder<'_> {
         let optional = if self.optional { "?" } else { "" };
         write!(f, "{{{wildcard}{}{optional}}}", self.name)
     }
-}
-
-/// Percent-encode a route's static text as browsers do in a path, with uppercase hex digits. Other
-/// characters, including `%`, stay as written.
-pub(super) fn encode_text(text: &str) -> String {
-    let mut encoded = String::with_capacity(text.len());
-
-    for byte in text.bytes() {
-        if needs_encoding(byte) {
-            let _ = write!(encoded, "%{byte:02X}");
-        } else {
-            encoded.push(byte as char);
-        }
-    }
-
-    encoded
-}
-
-/// Whether [`encode_text`] percent-encodes a byte.
-pub(super) const fn needs_encoding(byte: u8) -> bool {
-    byte <= b' ' || byte >= 0x7F || matches!(byte, b'"' | b'#' | b'<' | b'>' | b'?' | b'^' | b'`' | b'{' | b'}')
 }

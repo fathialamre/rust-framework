@@ -10,6 +10,7 @@ pub(crate) mod input;
 mod into_response;
 mod json;
 pub mod middleware;
+pub(crate) mod path;
 pub(crate) mod redirect;
 #[doc(hidden)]
 pub mod request;

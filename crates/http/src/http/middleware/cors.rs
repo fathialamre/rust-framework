@@ -160,12 +160,11 @@ impl HandleCors {
                 .extensions
                 .get::<axum::extract::OriginalUri>()
                 .map_or(&parts.uri, |original| &original.0)
-                .path()
-                .trim_matches('/');
+                .path();
             if !config
                 .paths
                 .iter()
-                .any(|pattern| crate::str::Str::resembles(path, pattern.trim_matches('/')))
+                .any(|pattern| crate::http::path::resembles(path, pattern))
             {
                 return CorsSync::Skip;
             }
