@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::fmt;
 #[cfg(feature = "database")]
 use std::future::IntoFuture;
+use std::num::IntErrorKind;
 
 #[cfg(feature = "database")]
 use futures_util::future::BoxFuture;
@@ -69,7 +70,8 @@ const MAX_ROWS: u64 = i64::MAX as u64;
 ///
 /// `current_page` reads the parameter the same way [`paginate`](crate::db::Builder::paginate)
 /// does. If the parameter is missing, or isn't a whole number of at least 1, the page is 1. Pages
-/// stop at `u32::MAX`, so an offset such as `(page - 1) * 15` can't overflow.
+/// stop at `u32::MAX`, so an offset such as `(page - 1) * 15` can't overflow. When the query
+/// string repeats the parameter, its last value is the page.
 ///
 /// ```
 /// assert_eq!(laravel::pagination::current_page(), 1);
@@ -83,9 +85,12 @@ pub fn current_page() -> u64 {
 const MAX_PAGE: u64 = u32::MAX as u64;
 
 fn page_number(requested: Option<&str>) -> u64 {
-    requested
-        .and_then(|page| page.parse::<u64>().ok())
-        .map_or(1, |page| page.clamp(1, MAX_PAGE))
+    match requested.map(str::parse::<u64>) {
+        Some(Ok(page)) => page.clamp(1, MAX_PAGE),
+        // A whole number too large for `u64` is still past `MAX_PAGE`...
+        Some(Err(error)) if *error.kind() == IntErrorKind::PosOverflow => MAX_PAGE,
+        _ => 1,
+    }
 }
 
 /// Which page a paginator holds.
@@ -165,11 +170,12 @@ impl Urls {
         }
     }
 
-    /// The current request's value for the query parameter `name`.
+    /// The current request's value for the query parameter `name`. When the query string repeats
+    /// the parameter, the last value wins, as it does for the request's other query input.
     fn requested(&self) -> Option<&str> {
         self.request_query
             .iter()
-            .find(|(key, _)| *key == self.name)
+            .rfind(|(key, _)| *key == self.name)
             .map(|(_, value)| value.as_str())
     }
 

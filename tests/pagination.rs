@@ -310,7 +310,13 @@ async fn the_largest_page_size_puts_every_row_on_the_first_page() {
 async fn a_manual_paginator_holds_the_largest_page_a_request_can_ask_for() {
     let app = app();
 
-    for page in ["9223372036854775807", "18446744073709551615", "4294967296"] {
+    for page in [
+        "9223372036854775807",
+        "18446744073709551615",
+        "18446744073709551616",
+        "99999999999999999999999999",
+        "4294967296",
+    ] {
         let manual = app.get(format!("/books/manual?page={page}")).await.assert_ok().json();
 
         assert_eq!(
@@ -319,6 +325,19 @@ async fn a_manual_paginator_holds_the_largest_page_a_request_can_ask_for() {
             "page={page}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_repeated_page_parameter_reads_its_last_value() {
+    let app = app();
+    seed(&app).await;
+
+    let page = app.get("/books?page=1&sort=title&page=2").await.assert_ok().json();
+    assert_eq!(page["current_page"], 2);
+    assert_eq!(titles(&page), ["D", "E", "F"]);
+
+    let manual = app.get("/books/manual?page=1&page=3").await.assert_ok().json();
+    assert_eq!(manual["current_page"], 3);
 }
 
 #[tokio::test]
