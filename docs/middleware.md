@@ -309,12 +309,12 @@ List your load balancer's IP addresses or networks in `src/app.rs`:
 })
 ```
 
-If you don't know your load balancer's address, you may trust every proxy with `"*"`. The client's IP address is then the first one in `X-Forwarded-For`.
+If you don't know your load balancer's address, you may trust every proxy with `"*"`. Laravel then trusts whichever proxy connected to your application, and the client's IP address is the last one in `X-Forwarded-For`, which that proxy added. Earlier addresses came from the client, so Laravel ignores them.
 
 On [Laravel Cloud](https://laravel.com/cloud), you don't need to configure anything. Unless you list proxies yourself, Laravel trusts every proxy there.
 
 > [!WARNING]
-> Trust `"*"` only when your load balancer replaces any `X-Forwarded-For` header the client sent. Otherwise, the first address is whatever the client claims.
+> With `"*"`, only the proxy that connected is trusted. Behind a chain of proxies, such as a CDN in front of a load balancer, `request.ip()` is the address of the proxy before the last one. List every proxy in the chain instead, so that Laravel skips them all and reports the client.
 
 <a name="trusting-hosts"></a>
 ### Trusting hosts

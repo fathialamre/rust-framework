@@ -115,12 +115,17 @@ impl TrustProxies {
             .filter_map(forwarded_address)
             .collect();
 
-        let client = forwarded
-            .iter()
-            .rev()
-            .find(|address| !self.trust(**address))
-            .or_else(|| forwarded.first())
-            .copied();
+        let client = match self {
+            // As in Laravel, `*` trusts only the proxy that connected, so the client is the address that proxy
+            // appended. Any earlier address came from the client, which can claim to be anyone...
+            Self::All => forwarded.last(),
+            _ => forwarded
+                .iter()
+                .rev()
+                .find(|address| !self.trust(**address))
+                .or_else(|| forwarded.first()),
+        }
+        .copied();
 
         if let Some(client) = client {
             request.extensions_mut().insert(TrustedClient(client));
@@ -225,7 +230,8 @@ mod tests {
 
     #[rstest]
     #[case::any_proxy_one_hop(&["*"], "10.0.0.1", "203.0.113.7", "203.0.113.7")]
-    #[case::any_proxy_reports_the_furthest(&["*"], "10.0.0.1", "198.51.100.9, 203.0.113.7", "198.51.100.9")]
+    #[case::any_proxy_ignores_what_the_client_claims(&["*"], "10.0.0.1", "198.51.100.9, 203.0.113.7", "203.0.113.7")]
+    #[case::any_proxy_trusts_only_the_connected_proxy(&["*"], "10.0.0.1", "198.51.100.9, 203.0.113.7, 10.0.0.2", "10.0.0.2")]
     #[case::trusted_hops_are_skipped(
         &["10.0.0.0/8"],
         "10.0.0.1",
@@ -249,6 +255,10 @@ mod tests {
     #[test]
     fn every_proxy_is_trusted_on_laravel_cloud() {
         let mut request = request("10.0.0.1");
+        // The client claims 198.51.100.9, and Laravel Cloud's load balancer appends the real address...
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", "198.51.100.9, 203.0.113.7".parse().unwrap());
         TrustProxies::default().on_laravel_cloud(true).apply(&mut request);
 
         assert_eq!(reported_client(&request).as_deref(), Some("203.0.113.7"));

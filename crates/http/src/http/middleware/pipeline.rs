@@ -695,10 +695,11 @@ pub struct MiddlewareConfig {
 
 impl MiddlewareConfig {
     /// Trust the `X-Forwarded-*` and `Forwarded` headers from the given proxies. Each proxy is an
-    /// IP address, a network such as `10.0.0.0/8`, or `*` for any address.
+    /// IP address, a network such as `10.0.0.0/8`, or `*` for whichever proxy connects.
     ///
     /// The kernel removes those headers from requests that come from any other address. It reads
     /// the client's address from the nearest `X-Forwarded-For` entry that isn't a trusted proxy.
+    /// With `*`, only the connected proxy is trusted, so the client's address is the last entry.
     /// An application that never calls `trust_proxies` trusts no proxies, except on Laravel
     /// Cloud, where it trusts every proxy.
     ///
