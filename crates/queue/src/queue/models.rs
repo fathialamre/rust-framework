@@ -68,10 +68,7 @@ impl<M: Model> Group for Rows<M> {
                 .required
                 .iter()
                 .filter(|key| !self.found.contains_key(key))
-                .map(|stored| match &stored.connection {
-                    Some(connection) => format!("{} on `{connection}`", stored.key),
-                    None => stored.key.to_string(),
-                })
+                .map(|stored| stored.key.to_string())
                 .collect();
             missing.sort_unstable();
             missing.dedup();
