@@ -65,17 +65,17 @@ impl<K: Serialize> Serialize for __QueuedKey<K> {
 impl<'de, K: DeserializeOwned> Deserialize<'de> for __QueuedKey<K> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let stored = serde_json::Value::deserialize(deserializer)?;
+        // A key whose own JSON is an object with these two fields doesn't read from the inner
+        // `key`, so it reads as a bare key below, as a payload stored before connections did.
         if let serde_json::Value::Object(fields) = &stored
-            && let Some(connection) = fields.get("connection")
             && fields.len() == 2
+            && let Some(serde_json::Value::String(connection)) = fields.get("connection")
             && let Some(key) = fields.get("key")
+            && let Ok(key) = K::deserialize(key)
         {
-            let connection = connection
-                .as_str()
-                .ok_or_else(|| D::Error::custom("`connection` must be a string"))?;
             return Ok(Self {
-                key: K::deserialize(key).map_err(D::Error::custom)?,
-                connection: Some(connection.to_owned()),
+                key,
+                connection: Some(connection.clone()),
             });
         }
 
@@ -206,5 +206,59 @@ impl<M: Model> __Models for Vec<M> {
 
     fn restore(keys: Vec<__QueuedKey<M::Key>>, rows: &Found<M>) -> Self {
         keys.iter().filter_map(|key| rows.get(key).cloned()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::{Deserialize, Serialize};
+    use serde_json::json;
+
+    use super::__QueuedKey;
+
+    /// A key whose own JSON is an object with the stored form's two fields.
+    #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    struct ObjectKey {
+        key: i64,
+        connection: String,
+    }
+
+    #[test]
+    fn a_bare_key_has_no_connection() {
+        let stored: __QueuedKey<i64> = serde_json::from_value(json!(1)).unwrap();
+        assert_eq!(
+            stored,
+            __QueuedKey {
+                key: 1,
+                connection: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_key_with_a_connection_reads_both() {
+        let stored: __QueuedKey<i64> = serde_json::from_value(json!({"key": 1, "connection": "tenant"})).unwrap();
+        assert_eq!(
+            stored,
+            __QueuedKey {
+                key: 1,
+                connection: Some("tenant".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn a_key_whose_json_looks_like_the_stored_form_reads_as_a_bare_key() {
+        let stored: __QueuedKey<ObjectKey> = serde_json::from_value(json!({"key": 1, "connection": "legacy"})).unwrap();
+        assert_eq!(
+            stored,
+            __QueuedKey {
+                key: ObjectKey {
+                    key: 1,
+                    connection: "legacy".to_owned(),
+                },
+                connection: None,
+            }
+        );
     }
 }
