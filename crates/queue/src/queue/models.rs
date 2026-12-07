@@ -1,7 +1,7 @@
 //! Models on the queue: a model field stored as its key, and the model events that queued
 //! listeners take.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use futures_util::future::BoxFuture;
 use serde_json::json;
@@ -11,18 +11,18 @@ use super::__queueable::{
 };
 use super::{MissingModels, Queueable};
 use crate::Result;
-use crate::model::{__Models, __QueuedKey, __query, Changes, Created, Deleted, Model, Updated};
+use crate::model::{__Models, __query, Changes, Created, Deleted, Model, QueuedKey, Updated};
 
 /// The keys of model `M` that a restore needs, and the rows it read for them. A `required` key
 /// belongs to a bare or `Option` field, so its missing row fails the restore. A key only `Vec`
 /// fields hold may be missing: those fields leave it out.
 ///
-/// Each key names the connection its row is read from, so two models with the same key on
-/// different connections stay apart.
+/// Each key carries the connection to read its row from, so identical keys on different
+/// connections stay distinct.
 struct Rows<M: Model> {
-    required: Vec<__QueuedKey<M::Key>>,
-    optional: Vec<__QueuedKey<M::Key>>,
-    found: HashMap<__QueuedKey<M::Key>, M>,
+    required: Vec<QueuedKey<M::Key>>,
+    optional: Vec<QueuedKey<M::Key>>,
+    found: HashMap<QueuedKey<M::Key>, M>,
 }
 
 impl<M: Model> Default for Rows<M> {
@@ -38,26 +38,23 @@ impl<M: Model> Default for Rows<M> {
 impl<M: Model> Group for Rows<M> {
     fn load(&mut self) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            let mut connections: HashMap<Option<String>, HashSet<M::Key>> = HashMap::new();
+            let mut by_connection: BTreeMap<Option<&str>, HashSet<M::Key>> = BTreeMap::new();
             for stored in self.required.iter().chain(&self.optional) {
-                connections
-                    .entry(stored.connection.clone())
+                by_connection
+                    .entry(stored.connection.as_deref())
                     .or_default()
                     .insert(stored.key.clone());
             }
-            let mut connections: Vec<_> = connections.into_iter().collect();
-            connections.sort_by(|(one, _), (other, _)| one.cmp(other));
-            for (connection, keys) in connections {
-                let query = match &connection {
-                    Some(name) => __query::<M>().connection(name.as_str()),
+            for (connection, keys) in by_connection {
+                let query = match connection {
+                    Some(name) => __query::<M>().connection(name),
                     None => __query::<M>(),
                 };
                 for model in query.use_write_connection().find_many(keys).await? {
-                    let key = M::META.key.get(&model).clone();
                     self.found.insert(
-                        __QueuedKey {
-                            key,
-                            connection: connection.clone(),
+                        QueuedKey {
+                            key: M::META.key.get(&model).clone(),
+                            connection: connection.map(str::to_owned),
                         },
                         model,
                     );
@@ -82,7 +79,7 @@ impl<M: Model> Group for Rows<M> {
 }
 
 fn key<M: Model>(model: &M, name: &str) -> Result<serde_json::Value> {
-    serde_json::to_value(__QueuedKey::of(model)).map_err(|error| __undecodable(format!("field `{name}`: {error}")))
+    serde_json::to_value(QueuedKey::of(model)).map_err(|error| __undecodable(format!("field `{name}`: {error}")))
 }
 
 fn parse<T: serde::de::DeserializeOwned>(stored: Option<serde_json::Value>, name: &str) -> Result<T> {
@@ -95,7 +92,7 @@ fn parse<T: serde::de::DeserializeOwned>(stored: Option<serde_json::Value>, name
 fn record<'a, M: Model>(rows: &mut ModelRows, models: impl IntoIterator<Item = &'a M>) {
     let rows = rows.group::<Rows<M>>();
     for model in models {
-        rows.found.insert(__QueuedKey::of(model), model.__without_relations());
+        rows.found.insert(QueuedKey::of(model), model.__without_relations());
     }
 }
 

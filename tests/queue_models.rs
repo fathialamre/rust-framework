@@ -201,7 +201,6 @@ struct Processed(Mutex<Vec<String>>);
 async fn application(name: &str) -> (TempDir, Application) {
     let directory = TempDir::new(name);
     let url = format!("sqlite://{}?mode=rwc", directory.join("models.sqlite").display());
-    let tenant = format!("sqlite://{}?mode=rwc", directory.join("tenant.sqlite").display());
     let reported = Reported::default();
     let app = Application::configure()
         .replace_env(Env::default())
@@ -212,10 +211,6 @@ async fn application(name: &str) -> (TempDir, Application) {
                 .database
                 .connections
                 .insert("primary".into(), ConnectionConfig::new(url));
-            config
-                .database
-                .connections
-                .insert("tenant".into(), ConnectionConfig::new(tenant));
         })
         .with_services({
             let reported = reported.clone();
@@ -251,10 +246,6 @@ async fn application(name: &str) -> (TempDir, Application) {
             "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL)",
         ] {
             connection.query(db::AssertSqlSafe(table)).statement().await?;
-            db::connection("tenant")?
-                .query(db::AssertSqlSafe(table))
-                .statement()
-                .await?;
         }
         let queries = Arc::clone(&laravel::resolve::<Queries>().await?.0);
         connection.listen(move |query| queries.lock().unwrap().push(query.sql.to_string()));
@@ -579,10 +570,14 @@ async fn model_events_queue_their_keys_and_updated_keeps_only_the_changed_column
     );
 }
 
-/// Creates the users that `tenant` holds: Tenant Taylor, then Tenant Abigail. Their keys, 1 and
-/// 2, are also the keys of the users `seed` creates on the default connection.
-async fn seed_tenant(app: &Application) {
+async fn seed_tenant(directory: &TempDir, app: &Application) {
+    let url = format!("sqlite://{}?mode=rwc", directory.join("tenant.sqlite").display());
     app.scope(async || {
+        db::manager().add_connection("tenant", ConnectionConfig::new(url));
+        db::connection("tenant")?
+            .query("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL)")
+            .statement()
+            .await?;
         db::using_connection("tenant", async {
             for (name, email) in [
                 ("Tenant Taylor", "taylor@tenant.test"),
@@ -600,9 +595,9 @@ async fn seed_tenant(app: &Application) {
 
 #[tokio::test]
 async fn model_fields_are_read_again_from_the_connection_they_were_read_from() {
-    let (_directory, app) = application("queue-models-connections").await;
+    let (directory, app) = application("queue-models-connections").await;
     let (taylor, _abigail, _posts) = seed(&app).await;
-    seed_tenant(&app).await;
+    seed_tenant(&directory, &app).await;
     app.scope(async || {
         let author = User::query().connection("tenant").find_or_fail(1).await?;
         let reader = db::using_connection("tenant", User::query().find_or_fail(2)).await?;
@@ -634,9 +629,9 @@ async fn model_fields_are_read_again_from_the_connection_they_were_read_from() {
 
 #[tokio::test]
 async fn queued_listeners_read_the_model_again_from_its_connection() {
-    let (_directory, app) = application("queue-models-listener-connections").await;
+    let (directory, app) = application("queue-models-listener-connections").await;
     seed(&app).await;
-    seed_tenant(&app).await;
+    seed_tenant(&directory, &app).await;
     app.scope(async || {
         let mut user = User::query().connection("tenant").find_or_fail(1).await?;
         update!(user {
