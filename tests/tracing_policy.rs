@@ -206,10 +206,8 @@ impl Exits {
     }
 }
 
-fn sqlite() -> laravel::Result<db::Connection<db::sqlx::Sqlite>> {
-    DatabaseManager::new(&Database::default(), "/tmp")
-        .connect(ConnectionConfig::new("sqlite::memory:"))?
-        .typed::<db::sqlx::Sqlite>()
+fn sqlite() -> laravel::Result<db::Connection> {
+    DatabaseManager::new(&Database::default(), "/tmp").connect(ConnectionConfig::new("sqlite::memory:"))
 }
 
 /// Every traced path, with the planted values. Failures are the point, so they're ignored here and
@@ -263,9 +261,9 @@ async fn plant() -> laravel::Result<&'static str> {
         .insert()
         .await?;
     let literal = format!(r#"select "id" from "orders" where "status" = '{LITERAL}' and "id" > 41"#);
-    connection.query(db::sqlx::AssertSqlSafe(literal)).select().await?;
+    connection.query(db::AssertSqlSafe(literal)).select().await?;
     let missing = format!(r#"select "id" from "missing" where "status" = '{LITERAL}'"#);
-    let _ = connection.query(db::sqlx::AssertSqlSafe(missing)).select().await;
+    let _ = connection.query(db::AssertSqlSafe(missing)).select().await;
 
     // Nested savepoints, and a commit that a deferred foreign key fails, which Laravel rolls back...
     db::query!(
@@ -285,12 +283,10 @@ async fn plant() -> laravel::Result<&'static str> {
 
     #[cfg(feature = "database-postgres")]
     if let Ok(url) = std::env::var("LARAVEL_TEST_POSTGRES_URL") {
-        let postgres = DatabaseManager::new(&Database::default(), "/tmp")
-            .connect(ConnectionConfig::new(url))?
-            .typed::<db::sqlx::Postgres>()?;
+        let postgres = DatabaseManager::new(&Database::default(), "/tmp").connect(ConnectionConfig::new(url))?;
         let _ = db::query!(postgres, "select {CAST}::integer").select().await;
         let _ = postgres
-            .query(db::sqlx::AssertSqlSafe(format!("select '{CAST}'::integer")))
+            .query(db::AssertSqlSafe(format!("select '{CAST}'::integer")))
             .select()
             .await;
     }
@@ -332,7 +328,7 @@ async fn charge() -> laravel::Result<String> {
     let connection = sqlite()?;
     let missing = format!(r#"select "id" from "charges" where "card" = '{LITERAL}'"#);
     connection
-        .query(db::sqlx::AssertSqlSafe(missing))
+        .query(db::AssertSqlSafe(missing))
         .select()
         .await
         .map_err(|error| error.context(format!("charging {ADDRESS}")))?;
@@ -456,7 +452,7 @@ async fn exported_spans_hold_no_planted_values_and_match_their_conventions() {
     drop(logs);
     let spans = exported.0.lock().unwrap().clone();
 
-    // The leak check: no planted value in any exported name, attribute, event, or status.
+    // The leak check: no planted value in any exported name, attribute, event, or status...
     let leaks: Vec<_> = spans
         .iter()
         .flat_map(|span| {
@@ -469,7 +465,7 @@ async fn exported_spans_hold_no_planted_values_and_match_their_conventions() {
         })
         .collect();
 
-    // The conformance check: one row per span type, each exported span matching it.
+    // The conformance check: one row per span type, each exported span matching it...
     let postgres = cfg!(feature = "database-postgres") && std::env::var("LARAVEL_TEST_POSTGRES_URL").is_ok();
     let redis = cfg!(feature = "redis") && std::env::var("LARAVEL_TEST_REDIS_URL").is_ok();
     let mut rows = vec![
@@ -523,15 +519,15 @@ async fn exported_spans_hold_no_planted_values_and_match_their_conventions() {
             .has("db.operation.name", "BEGIN")
             .has("db.query.text", "BEGIN"),
         Row::new("SAVEPOINT", SpanKind::Client)
-            .with("db.query.text", "SAVEPOINT _sqlx_savepoint_1")
+            .with("db.query.text", "SAVEPOINT laravel_savepoint_1")
             .has("db.system.name", "sqlite")
             .has("db.operation.name", "SAVEPOINT"),
-        Row::new("SAVEPOINT", SpanKind::Client).with("db.query.text", "SAVEPOINT _sqlx_savepoint_2"),
+        Row::new("SAVEPOINT", SpanKind::Client).with("db.query.text", "SAVEPOINT laravel_savepoint_2"),
         Row::new("RELEASE", SpanKind::Client)
             .has("db.operation.name", "RELEASE")
-            .has("db.query.text", "RELEASE SAVEPOINT _sqlx_savepoint_2"),
+            .has("db.query.text", "RELEASE SAVEPOINT laravel_savepoint_2"),
         Row::new("ROLLBACK", SpanKind::Client)
-            .with("db.query.text", "ROLLBACK TO SAVEPOINT _sqlx_savepoint_1")
+            .with("db.query.text", "ROLLBACK TO SAVEPOINT laravel_savepoint_1")
             .has("db.operation.name", "ROLLBACK"),
         Row::new("COMMIT", SpanKind::Client)
             .has("db.system.name", "sqlite")
@@ -693,7 +689,7 @@ async fn exported_spans_hold_no_planted_values_and_match_their_conventions() {
         "only a query's own span records the database's code"
     );
 
-    // Only the application's and the framework's own log lines become span events.
+    // Only the application's and the framework's own log lines become span events...
     let targets: std::collections::BTreeSet<String> = spans
         .iter()
         .flat_map(|span| span.events.iter())
@@ -721,7 +717,7 @@ async fn exported_spans_hold_no_planted_values_and_match_their_conventions() {
         "the application's own line is exported as written"
     );
 
-    // Framework log lines export only the shared fields, and an error as its summary.
+    // Framework log lines export only the shared fields, and an error as its summary...
     let events: Vec<_> = spans
         .iter()
         .flat_map(|span| span.events.iter().map(move |event| (span, event)))

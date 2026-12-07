@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use laravel::Application;
 use laravel::config::Env;
-use laravel::db::{AnyConnection, DatabaseManager, Migrations};
+use laravel::db::{Connection, DatabaseManager, Migrations};
 use laravel::event::Event;
 use laravel::foundation::StartupError;
 use laravel::model::{Created, create, model};
@@ -35,7 +35,7 @@ fn test<T>(work: impl AsyncFnOnce() -> laravel::Result<T>) -> laravel::Result<T>
         .expect("the test shouldn't wait for another")
 }
 
-async fn database(app: &Application) -> laravel::Result<AnyConnection> {
+async fn database(app: &Application) -> laravel::Result<Connection> {
     app.resolve::<DatabaseManager>().await.default_connection()
 }
 
@@ -83,7 +83,7 @@ fn tests_that_run_one_after_another_reuse_one_migrated_database() -> laravel::Re
         })?;
     }
 
-    // This crate's tests compile with `cfg(test)`, so they get the copies for unit tests.
+    // This crate's tests compile with `cfg(test)`, so they get the copies for unit tests...
     assert_eq!(files(&root), ["database_unit_1.sqlite"]);
     Ok(())
 }
@@ -125,9 +125,8 @@ fn a_database_that_a_test_committed_to_is_rebuilt_for_the_next_test() -> laravel
             .query("INSERT INTO users (email) VALUES ('taylor@laravel.com')")
             .insert()
             .await?;
-        // As a DDL statement on MySQL does, commit the test's transaction behind its back.
-        let mut native = connection.typed::<laravel::db::sqlx::Sqlite>()?.acquire().await?;
-        laravel::db::sqlx::raw_sql("COMMIT").execute(&mut *native).await?;
+        // As a DDL statement on MySQL does, commit the test's transaction behind its back...
+        connection.query("COMMIT").unprepared().await?;
         Ok(())
     })?;
 
@@ -285,7 +284,7 @@ fn drop_postgres_slots(server: &str, name: &str) -> laravel::Result<()> {
             let sql = format!("DROP DATABASE IF EXISTS {name}_{slot} WITH (FORCE)");
             database(&admin)
                 .await?
-                .query(laravel::db::sqlx::AssertSqlSafe(sql))
+                .query(laravel::db::AssertSqlSafe(sql))
                 .statement()
                 .await?;
         }
@@ -310,7 +309,7 @@ fn postgres_creates_a_database_for_each_concurrent_test_and_survives_failed_quer
         }
 
         database(&first).await?.query(insert).insert().await?;
-        // In a shared database, the second insert would wait for the first test's transaction.
+        // In a shared database, the second insert would wait for the first test's transaction...
         tokio::time::timeout(Duration::from_secs(1), database(&second).await?.query(insert).insert())
             .await
             .expect("the second test shouldn't wait for the first")?;
@@ -355,8 +354,8 @@ fn postgres_cache_and_its_locks_work_inside_an_application_transaction() -> lara
                         .insert()
                         .await?;
                     laravel::cache::put("greeting", "Hello", Duration::from_secs(60)).await?;
-                    // Locks run outside the application's transaction, as they do outside tests, so
-                    // they need a connection the transaction isn't holding.
+                    // Locks run outside the application's transaction, as they do outside tests, so...
+                    // they need a connection the transaction isn't holding...
                     let lock = laravel::cache::lock("reports", Duration::from_secs(60))?;
                     let acquired = tokio::time::timeout(Duration::from_secs(2), lock.acquire())
                         .await
@@ -413,7 +412,7 @@ fn mysql_rebuilds_a_database_after_ddl_commits_a_tests_transaction() -> laravel:
             let sql = format!("DROP DATABASE IF EXISTS `{name}_{number}`");
             database(&admin)
                 .await?
-                .query(laravel::db::sqlx::AssertSqlSafe(sql))
+                .query(laravel::db::AssertSqlSafe(sql))
                 .statement()
                 .await?;
         }
@@ -430,7 +429,7 @@ fn on_sqlite_writes_outside_the_transaction_join_the_tests_transaction() -> lara
     test(async || {
         let app = application(&url, users());
         let outside = database(&app).await?.outside_transaction();
-        // SQLite allows one writer, and the test's transaction is already writing.
+        // SQLite allows one writer, and the test's transaction is already writing...
         tokio::time::timeout(
             Duration::from_secs(2),
             outside

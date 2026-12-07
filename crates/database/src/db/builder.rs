@@ -1,4 +1,4 @@
-//! Queries you build clause by clause, which compile to an [`AnyQuery`](crate::db::AnyQuery) for
+//! Queries you build clause by clause, which compile to an [`Query`](crate::db::Query) for
 //! the connection's driver.
 
 mod compile;
@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use std::panic::Location;
 use std::sync::Arc;
 
-use super::AnyConnection;
+use super::Connection;
 
 pub use self::compile::Sql;
 pub(crate) use self::compile::{Fragment, Parameters, render, search_language, sql_name};
@@ -125,7 +125,7 @@ fn combine<M>(queries: impl IntoIterator<Item = Builder<M>>, all: bool) -> Build
     first.reading(Source(SourceKind::Union { all, queries: selects }))
 }
 
-impl AnyConnection {
+impl Connection {
     /// Start a [query builder](Builder) on a table of this connection.
     ///
     /// ```no_run
@@ -205,12 +205,12 @@ pub enum On {
     Default,
     /// Resolve the named connection when the query runs.
     Named(String),
-    Connection(AnyConnection),
+    Connection(Connection),
 }
 
 impl On {
     /// The connection, resolved now, so the default connection and scoped overrides apply.
-    pub(crate) fn connection(&self) -> crate::Result<AnyConnection> {
+    pub(crate) fn connection(&self) -> crate::Result<Connection> {
         match self {
             Self::Default => crate::db::default_connection(),
             Self::Named(name) => crate::db::connection(name),
@@ -328,7 +328,7 @@ impl Builder {
     /// [`FromRow`](super::FromRow) type instead.
     pub fn add_select(mut self, columns: impl IntoSelections) -> Self {
         let columns = columns.into_selections();
-        // A subquery is a column added to a row, so the row keeps the columns `*` selected.
+        // A subquery is a column added to a row, so the row keeps the columns `*` selected...
         if self.select.columns.is_empty() && columns.iter().any(|item| matches!(item.expr.0, ExprKind::Subquery(_))) {
             let all = self
                 .select
@@ -523,7 +523,8 @@ impl<M> Builder<M> {
     ///
     /// On a [`db::table`](super::table) query, `column` is a column name or an expression, such as
     /// `col(..)` or `db::raw!(..)`. On a model query, it is a column of the model or of a join row,
-    /// such as `Post::created_at`, as [`OrderColumn`] describes. Each call adds to the existing ordering, as [`order_by`](Self::order_by) does.
+    /// such as `Post::created_at`, as [`OrderColumn`] describes. Each call adds to the existing
+    /// ordering, as [`order_by`](Self::order_by) does.
     ///
     /// ```no_run
     /// # use laravel::model::model;
